@@ -1,0 +1,48 @@
+import os, json, time, requests
+from smolagents import CodeAgent, LiteLLMModel, DuckDuckGoSearchTool, VisitWebpageTool
+
+API = "https://agents-course-unit4-scoring.hf.space"
+USERNAME = "Nandan280"
+CODE_LINK = "https://github.com/YOUR_NAME/gaia-agent"  # change this later
+
+model = LiteLLMModel(
+    model_id="gemini/gemini-2.0-flash",  # if it errors, check AI Studio for the current free model name
+    api_key=os.environ["GEMINI_API_KEY"],
+)
+agent = CodeAgent(
+    tools=[DuckDuckGoSearchTool(), VisitWebpageTool()],
+    model=model,
+    additional_authorized_imports=["pandas", "openpyxl", "re", "json"],
+    max_steps=8,
+)
+
+RULES = (
+    "Answer the question. Your reply must be ONLY the final answer: "
+    "just the number, name, word, or comma-separated list. "
+    "No sentences, no units unless asked, no explanation.\n\nQuestion: "
+)
+
+questions = requests.get(f"{API}/questions").json()
+answers = []
+for q in questions:
+    task_id, text = q["task_id"], q["question"]
+    prompt = RULES + text
+    if q.get("file_name"):
+        r = requests.get(f"{API}/files/{task_id}")
+        if r.ok:
+            with open(q["file_name"], "wb") as f:
+                f.write(r.content)
+            prompt += f"\n\nAn attached file is saved here: {q['file_name']}"
+    try:
+        ans = str(agent.run(prompt)).strip()
+    except Exception as e:
+        ans = ""
+        print("failed:", task_id, e)
+    print(task_id, "->", ans)
+    answers.append({"task_id": task_id, "submitted_answer": ans})
+    json.dump(answers, open("answers.json", "w"), indent=2)
+    time.sleep(5)  # small rest so the free Gemini doesn't get angry
+
+# Look at answers.json first. When you're happy, remove the # from the next 2 lines:
+# payload = {"username": USERNAME, "agent_code": CODE_LINK, "answers": answers}
+# print(requests.post(f"{API}/submit", json=payload).json())
